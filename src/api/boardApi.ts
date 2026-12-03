@@ -3,6 +3,7 @@ import type {
   BoardDetail,
   BoardRequest,
   BoardSummary,
+  UserSummary,
 } from "../types/Kanban";
 import { axiosClient } from "./axiosClient";
 
@@ -42,4 +43,22 @@ export const updateBoard = async (
 
 export const deleteBoard = async (id: number): Promise<void> => {
   await axiosClient.delete<BaseResponse<void>>(`/board/${id}`);
+};
+
+export const getBoardMembers = async (id: number): Promise<UserSummary[]> => {
+  const response = await axiosClient.get<BaseResponse<UserSummary[]>>(
+    `/board/${id}/members`,
+  );
+  return response.data.data;
+};
+
+export const updateBoardMembers = async (
+  id: number,
+  memberIds: number[],
+): Promise<BoardSummary> => {
+  const response = await axiosClient.put<BaseResponse<BoardSummary>>(
+    `/board/${id}/members`,
+    { memberIds },
+  );
+  return response.data.data;
 };

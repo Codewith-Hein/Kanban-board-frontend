@@ -1,4 +1,4 @@
-import { PlusOutlined, SearchOutlined } from "@ant-design/icons";
+import { LockOutlined, PlusOutlined, SearchOutlined, TeamOutlined } from "@ant-design/icons";
 import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
 import {
   Button,
@@ -9,7 +9,6 @@ import {
   Modal,
   Select,
   Spin,
-  Switch,
   Tag,
 } from "antd";
 import type React from "react";
@@ -21,12 +20,14 @@ import {
   updateBoardColumn,
 } from "../api/columnApi";
 import { moveTask } from "../api/taskApi";
+import { useAuth } from "../context/AuthContext";
 import type {
   BoardColumnType,
   BoardDetail,
   DueFilter,
   Priority,
   Task,
+  UserSummary,
 } from "../types/Kanban";
 import { getLocalTodayString, matchesDueFilter } from "../utils/dateUtils";
 import BoardColumn from "./BoardColumn";
@@ -60,15 +61,15 @@ const BoardView: React.FC<BoardViewProps> = ({
   onBoardColumnsChange,
   onOpenCreateBoardModal,
 }) => {
+  const { user } = useAuth();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [columnNameInput, setColumnNameInput] = useState<string>("");
-  const [columnCompletedInput, setColumnCompletedInput] =
-    useState<boolean>(false);
   const [editColumn, setEditColumn] = useState<BoardColumnType | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | Priority>("ALL");
   const [dueFilter, setDueFilter] = useState<DueFilter>("ALL");
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("ALL");
   const [todayStr, setTodayStr] = useState<string>(() => getLocalTodayString());
 
   useEffect(() => {
@@ -99,10 +100,28 @@ const BoardView: React.FC<BoardViewProps> = ({
     [currentBoard],
   );
 
+  const assignableUsers = useMemo<UserSummary[]>(() => {
+    if (!currentBoard) return [];
+    const map = new Map<number, UserSummary>();
+    if (currentBoard.owner) {
+      map.set(currentBoard.owner.id, currentBoard.owner);
+    }
+    if (!currentBoard.personal) {
+      (currentBoard.members ?? []).forEach((m) => map.set(m.id, m));
+    }
+    if (user && !map.has(user.id)) {
+      map.set(user.id, user);
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.displayName.localeCompare(b.displayName),
+    );
+  }, [currentBoard, user]);
+
   const isFiltered =
     searchQuery.trim().length > 0 ||
     priorityFilter !== "ALL" ||
-    dueFilter !== "ALL";
+    dueFilter !== "ALL" ||
+    assigneeFilter !== "ALL";
 
   const displayedColumns = useMemo(() => {
     if (!isFiltered) return columnList;
@@ -118,14 +137,30 @@ const BoardView: React.FC<BoardViewProps> = ({
           (task.description ?? "").toLowerCase().includes(q);
         const matchesDue = matchesDueFilter(
           task.dueDate ?? null,
-          Boolean(col.completed),
           dueFilter,
           todayStr,
         );
-        return matchesPriority && matchesQuery && matchesDue;
+        const matchesAssignee =
+          assigneeFilter === "ALL"
+            ? true
+            : assigneeFilter === "UNASSIGNED"
+              ? !task.assignee
+              : assigneeFilter === "ME"
+                ? task.assignee?.id === user?.id
+                : task.assignee?.id === Number(assigneeFilter);
+        return matchesPriority && matchesQuery && matchesDue && matchesAssignee;
       }),
     }));
-  }, [columnList, dueFilter, isFiltered, priorityFilter, searchQuery, todayStr]);
+  }, [
+    assigneeFilter,
+    columnList,
+    dueFilter,
+    isFiltered,
+    priorityFilter,
+    searchQuery,
+    todayStr,
+    user?.id,
+  ]);
 
   const totalTasks = useMemo(
     () =>
@@ -136,14 +171,12 @@ const BoardView: React.FC<BoardViewProps> = ({
   const openCreateColumnModal = () => {
     setEditColumn(null);
     setColumnNameInput("");
-    setColumnCompletedInput(false);
     setIsModalOpen(true);
   };
 
   const showEditModal = (column: BoardColumnType) => {
     setEditColumn(column);
     setColumnNameInput(column.title);
-    setColumnCompletedInput(Boolean(column.completed));
     setIsModalOpen(true);
   };
 
@@ -164,7 +197,6 @@ const BoardView: React.FC<BoardViewProps> = ({
   const handleCancel = () => {
     setIsModalOpen(false);
     setColumnNameInput("");
-    setColumnCompletedInput(false);
     setEditColumn(null);
   };
 
@@ -215,7 +247,6 @@ const BoardView: React.FC<BoardViewProps> = ({
         const updated = await updateBoardColumn(editColumn.columnId, {
           title: trimmedTitle,
           position: editColumn.position,
-          completed: columnCompletedInput,
         });
 
         onBoardColumnsChange((prev) =>
@@ -225,7 +256,6 @@ const BoardView: React.FC<BoardViewProps> = ({
                   ...col,
                   title: updated.title,
                   position: updated.position,
-                  completed: updated.completed,
                 }
               : col,
           ),
@@ -236,7 +266,6 @@ const BoardView: React.FC<BoardViewProps> = ({
           boardId: currentBoard.id,
           title: trimmedTitle,
           position: columnList.length + 1,
-          completed: columnCompletedInput,
         });
 
         onBoardColumnsChange((prev) => [...prev, newColumn]);
@@ -244,7 +273,6 @@ const BoardView: React.FC<BoardViewProps> = ({
       }
 
       setColumnNameInput("");
-      setColumnCompletedInput(false);
       setIsModalOpen(false);
       setEditColumn(null);
     } catch (error) {
@@ -290,7 +318,6 @@ const BoardView: React.FC<BoardViewProps> = ({
         await updateBoardColumn(columnId, {
           title: movedColumn.title,
           position: destination.index + 1,
-          completed: movedColumn.completed,
         });
       } catch (error) {
         onBoardColumnsChange(() => previousColumns);
@@ -411,17 +438,47 @@ const BoardView: React.FC<BoardViewProps> = ({
               }}
             >
               <div>
-                <h2
-                  style={{
-                    fontSize: 22,
-                    fontWeight: 700,
-                    letterSpacing: "-0.02em",
-                    color: "#0a0a0a",
-                    margin: 0,
-                  }}
-                >
-                  {currentBoard.name}
-                </h2>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h2
+                    style={{
+                      fontSize: 22,
+                      fontWeight: 700,
+                      letterSpacing: "-0.02em",
+                      color: "#0a0a0a",
+                      margin: 0,
+                    }}
+                  >
+                    {currentBoard.name}
+                  </h2>
+                  {currentBoard.personal ? (
+                    <Tag
+                      icon={<LockOutlined />}
+                      style={{
+                        margin: 0,
+                        borderRadius: 999,
+                        background: "#f5f5f5",
+                        color: "#525252",
+                        border: "1px solid #e5e5e5",
+                      }}
+                    >
+                      Personal
+                    </Tag>
+                  ) : (
+                    <Tag
+                      icon={<TeamOutlined />}
+                      style={{
+                        margin: 0,
+                        borderRadius: 999,
+                        background: "#ffffff",
+                        color: "#0a0a0a",
+                        border: "1px solid #d4d4d4",
+                      }}
+                    >
+                      Shared · {(currentBoard.members ?? []).length}{" "}
+                      {(currentBoard.members ?? []).length === 1 ? "member" : "members"}
+                    </Tag>
+                  )}
+                </div>
                 <p
                   style={{
                     color: "#737373",
@@ -475,6 +532,20 @@ const BoardView: React.FC<BoardViewProps> = ({
                         { value: "TODAY", label: "Due Today" },
                         { value: "THIS_WEEK", label: "Due This Week" },
                         { value: "NO_DUE_DATE", label: "No Due Date" },
+                      ]}
+                    />
+                    <Select<string>
+                      value={assigneeFilter}
+                      onChange={(val) => setAssigneeFilter(val)}
+                      style={{ width: 165 }}
+                      options={[
+                        { value: "ALL", label: "All Assignees" },
+                        { value: "ME", label: "Assigned to Me" },
+                        { value: "UNASSIGNED", label: "Unassigned" },
+                        ...assignableUsers.map((u) => ({
+                          value: String(u.id),
+                          label: u.displayName,
+                        })),
                       ]}
                     />
                   </>
@@ -535,6 +606,7 @@ const BoardView: React.FC<BoardViewProps> = ({
                 <BoardColumn
                   columnList={displayedColumns}
                   todayStr={todayStr}
+                  assignableUsers={assignableUsers}
                   isDragDisabled={isFiltered}
                   editModal={showEditModal}
                   handleDelete={handleDeleteColumn}
@@ -583,42 +655,13 @@ const BoardView: React.FC<BoardViewProps> = ({
         confirmLoading={loading}
         okText={editColumn ? "Save Changes" : "Create Column"}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <Input
-            autoFocus
-            placeholder="Enter column name"
-            value={columnNameInput}
-            onChange={(e) => setColumnNameInput(e.target.value)}
-            onPressEnter={handleOk}
-          />
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              padding: "10px 12px",
-              borderRadius: 8,
-              border: "1px solid #e5e5e5",
-              background: "#fafafa",
-            }}
-          >
-            <div>
-              <div
-                style={{ fontSize: 13, fontWeight: 600, color: "#0a0a0a" }}
-              >
-                Mark tasks as completed
-              </div>
-              <div style={{ fontSize: 12, color: "#737373" }}>
-                Tasks in this column won&apos;t display overdue warnings
-              </div>
-            </div>
-            <Switch
-              checked={columnCompletedInput}
-              onChange={(checked) => setColumnCompletedInput(checked)}
-            />
-          </div>
-        </div>
+        <Input
+          autoFocus
+          placeholder="Enter column name"
+          value={columnNameInput}
+          onChange={(e) => setColumnNameInput(e.target.value)}
+          onPressEnter={handleOk}
+        />
       </Modal>
     </>
   );

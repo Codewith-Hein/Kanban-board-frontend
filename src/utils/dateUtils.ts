@@ -1,12 +1,7 @@
 import dayjs from "dayjs";
 import type { DueFilter } from "../types/Kanban";
 
-export type DueStatus =
-  | "OVERDUE"
-  | "DUE_TODAY"
-  | "UPCOMING"
-  | "COMPLETED"
-  | "NONE";
+export type DueStatus = "OVERDUE" | "DUE_TODAY" | "UPCOMING" | "NONE";
 
 export function getLocalTodayString(): string {
   return dayjs().format("YYYY-MM-DD");
@@ -14,11 +9,9 @@ export function getLocalTodayString(): string {
 
 export function getTaskDueStatus(
   dueDate: string | null,
-  isColumnCompleted: boolean,
   todayStr: string,
 ): DueStatus {
   if (!dueDate) return "NONE";
-  if (isColumnCompleted) return "COMPLETED";
   if (dueDate < todayStr) return "OVERDUE";
   if (dueDate === todayStr) return "DUE_TODAY";
   return "UPCOMING";
@@ -44,13 +37,12 @@ export function formatDueDateLabel(
 
 export function matchesDueFilter(
   dueDate: string | null,
-  isColumnCompleted: boolean,
   dueFilter: DueFilter,
   todayStr: string,
 ): boolean {
   if (dueFilter === "ALL") return true;
   if (dueFilter === "NO_DUE_DATE") return !dueDate;
-  if (isColumnCompleted || !dueDate) return false;
+  if (!dueDate) return false;
 
   if (dueFilter === "OVERDUE") return dueDate < todayStr;
   if (dueFilter === "TODAY") return dueDate === todayStr;

@@ -1,6 +1,5 @@
 import {
   CalendarOutlined,
-  CheckCircleOutlined,
   ClockCircleOutlined,
   ExclamationCircleFilled,
   HolderOutlined,
@@ -8,12 +7,12 @@ import {
   PlusOutlined,
 } from "@ant-design/icons";
 import { Draggable, Droppable } from "@hello-pangea/dnd";
-import { Button, DatePicker, Dropdown, Input, message, Modal, Select } from "antd";
+import { Avatar, Button, DatePicker, Dropdown, Input, message, Modal, Select, Tooltip } from "antd";
 import dayjs from "dayjs";
 import React, { useState } from "react";
 import { getErrorMessage } from "../api/axiosClient";
 import { createTask, deleteTask, updateTask } from "../api/taskApi";
-import type { BoardColumnType, Priority, Task } from "../types/Kanban";
+import type { BoardColumnType, Priority, Task, UserSummary } from "../types/Kanban";
 import {
   formatAuditTimestamp,
   formatDueDateLabel,
@@ -25,6 +24,7 @@ const { TextArea } = Input;
 interface BoardColumnProps {
   columnList: BoardColumnType[];
   todayStr: string;
+  assignableUsers: UserSummary[];
   isDragDisabled?: boolean;
   editModal: (column: BoardColumnType) => void;
   handleDelete: (id: number) => void;
@@ -33,9 +33,18 @@ interface BoardColumnProps {
   handleTaskUpdate: (updateTask: Task) => void;
 }
 
+const getUserInitials = (user: UserSummary): string =>
+  user.displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("") || user.username[0]?.toUpperCase() || "U";
+
 const BoardColumn: React.FC<BoardColumnProps> = ({
   columnList,
   todayStr,
+  assignableUsers,
   isDragDisabled = false,
   editModal,
   handleDelete,
@@ -51,6 +60,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
   const [taskTitle, setTaskTitle] = useState<string>("");
   const [taskDesc, setTaskDesc] = useState<string>("");
   const [taskDueDate, setTaskDueDate] = useState<string | null>(null);
+  const [taskAssigneeId, setTaskAssigneeId] = useState<number | null>(null);
   const [editTask, setEditTask] = useState<Task | null>(null);
 
   const handleDeleteTask = async (id: number) => {
@@ -70,6 +80,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
       position: taskToEdit.position,
       priority,
       dueDate: taskDueDate,
+      assigneeId: taskAssigneeId,
     });
 
     handleTaskUpdate(updated);
@@ -83,6 +94,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
       columnId: selectedColumnId as number,
       priority,
       dueDate: taskDueDate,
+      assigneeId: taskAssigneeId,
     });
 
     onTaskCreated(newTask);
@@ -95,6 +107,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
     setTaskDesc("");
     setPriority("LOW");
     setTaskDueDate(null);
+    setTaskAssigneeId(null);
     setEditTask(null);
     setSelectedColumnId(null);
   };
@@ -132,6 +145,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
     setTaskDesc(oldTask.description ?? "");
     setPriority(oldTask.priority);
     setTaskDueDate(oldTask.dueDate ?? null);
+    setTaskAssigneeId(oldTask.assignee?.id ?? null);
     setSelectedColumnId(columnId);
   };
 
@@ -143,6 +157,7 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
     setTaskDesc("");
     setPriority("LOW");
     setTaskDueDate(null);
+    setTaskAssigneeId(null);
   };
 
   return (
@@ -231,15 +246,6 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
                           >
                             {tasks.length}
                           </span>
-                          {column.completed && (
-                            <span
-                              title="Tasks in this column are marked completed"
-                              className="kanban-column-completed-pill"
-                            >
-                              <CheckCircleOutlined style={{ fontSize: 10 }} />
-                              Done
-                            </span>
-                          )}
                         </div>
 
                         <Dropdown
@@ -300,7 +306,6 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
                             {tasks.map((task, taskIndex) => {
                               const dueStatus = getTaskDueStatus(
                                 task.dueDate ?? null,
-                                Boolean(column.completed),
                                 todayStr,
                               );
 
@@ -439,8 +444,6 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
                                           >
                                             {dueStatus === "OVERDUE" ? (
                                               <ClockCircleOutlined />
-                                            ) : dueStatus === "COMPLETED" ? (
-                                              <CheckCircleOutlined />
                                             ) : (
                                               <CalendarOutlined />
                                             )}
@@ -450,6 +453,49 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
                                               todayStr,
                                             )}
                                           </span>
+                                        )}
+
+                                        {task.assignee && (
+                                          <Tooltip
+                                            title={`Assigned to ${task.assignee.displayName} (@${task.assignee.username})`}
+                                          >
+                                            <span
+                                              style={{
+                                                marginLeft: "auto",
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 5,
+                                                fontSize: 11,
+                                                color: "#525252",
+                                                background: "#f5f5f5",
+                                                border: "1px solid #e5e5e5",
+                                                borderRadius: 999,
+                                                padding: "2px 8px 2px 3px",
+                                              }}
+                                            >
+                                              <Avatar
+                                                size={16}
+                                                style={{
+                                                  backgroundColor:
+                                                    task.assignee.avatarColor || "#171717",
+                                                  fontSize: 9,
+                                                  fontWeight: 600,
+                                                }}
+                                              >
+                                                {getUserInitials(task.assignee)}
+                                              </Avatar>
+                                              <span
+                                                style={{
+                                                  maxWidth: 90,
+                                                  overflow: "hidden",
+                                                  textOverflow: "ellipsis",
+                                                  whiteSpace: "nowrap",
+                                                }}
+                                              >
+                                                {task.assignee.displayName}
+                                              </span>
+                                            </span>
+                                          </Tooltip>
                                         )}
                                       </div>
                                     </div>
@@ -536,6 +582,20 @@ const BoardColumn: React.FC<BoardColumnProps> = ({
               }
             />
           </div>
+
+          <Select<number | null>
+            allowClear
+            showSearch
+            placeholder="Assign to user (optional)"
+            style={{ width: "100%" }}
+            value={taskAssigneeId}
+            onChange={(value) => setTaskAssigneeId(value ?? null)}
+            optionFilterProp="label"
+            options={assignableUsers.map((u) => ({
+              value: u.id,
+              label: `${u.displayName} (@${u.username})`,
+            }))}
+          />
 
           {editTask && (
             <div
